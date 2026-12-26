@@ -1,0 +1,18 @@
+{
+  "name": "Alicia (CPU)",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "development"
+  },
+  "remoteUser": "mambauser",
+  "postCreateCommand": "micromamba run -n base python -m pip install --no-deps --no-build-isolation -e . && alicia --version",
+  "waitFor": "postCreateCommand",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/conda/bin/python"
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+include Makefile src/pileup.c models/manifest.json requirements.txt environment.yml
+include assets/logo.png
+include examples/make_demo.py

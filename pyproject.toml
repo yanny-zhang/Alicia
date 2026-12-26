@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alicia"
+dynamic = ["version", "dependencies"]
+description = "Call small variants from long-read RNA sequencing data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "licenses/*.txt"]
+
+[project.scripts]
+alicia = "alicia.__main__:main"
+
+[tool.setuptools]
+packages = ["alicia"]
+
+[tool.setuptools.dynamic]
+version = {attr = "alicia.__version__"}
+dependencies = {file = ["requirements.txt"]}

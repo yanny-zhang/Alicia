@@ -1,0 +1,17 @@
+# Send only the files needed to build Alicia. Model weights are downloaded separately.
+**
+!Dockerfile
+!environment.yml
+!pyproject.toml
+!setup.py
+!requirements.txt
+!Makefile
+!MANIFEST.in
+!README.md
+!LICENSE
+!licenses/*.txt
+!alicia/*.py
+!src/pileup.c
+!models/manifest.json
+!examples/make_demo.py
+!assets/logo.png

@@ -1,0 +1,132 @@
+[
+  {
+    "platform": "ont_drna004",
+    "mode": "b",
+    "normalization": {
+      "C_T": 25.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 50.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-B-ont_drna004.pth",
+    "bytes": 13300571,
+    "sha256": "87510f3219839ad73b332006f33be812b9f9693c33b6a8ced7d35bd9dc729a7a"
+  },
+  {
+    "platform": "ont_drna004",
+    "mode": "p",
+    "normalization": {
+      "C_T": 25.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 50.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-P-ont_drna004.pth",
+    "bytes": 13401161,
+    "sha256": "cbb6e55ebf389db04a1cc240afa684a99e50e280e624b9b889c879dff8808e4c"
+  },
+  {
+    "platform": "ont_cdna_r9",
+    "mode": "b",
+    "normalization": {
+      "C_T": 48.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 90.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-B-ont_cdna_r9.pth",
+    "bytes": 13300571,
+    "sha256": "357a85b88788dc777af1e58d5cde87429c4f7be432885894d5ff4c127197a993"
+  },
+  {
+    "platform": "ont_cdna_r9",
+    "mode": "p",
+    "normalization": {
+      "C_T": 48.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 90.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-P-ont_cdna_r9.pth",
+    "bytes": 13401161,
+    "sha256": "cca66f0f62109893d7a9ef3f4a0d1b511c8ced8b052fe62cf37d74ecd402bfc8"
+  },
+  {
+    "platform": "ont_cdna_r10",
+    "mode": "b",
+    "normalization": {
+      "C_T": 14.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 50.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-B-ont_cdna_r10.pth",
+    "bytes": 13300658,
+    "sha256": "b69d3441961065b6bd27d8bc526a3aff955d1ab8be4ecc1cc200f426cceef675"
+  },
+  {
+    "platform": "ont_cdna_r10",
+    "mode": "p",
+    "normalization": {
+      "C_T": 14.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 50.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-P-ont_cdna_r10.pth",
+    "bytes": 13401259,
+    "sha256": "df1701697fa6f40170b24a667256f4ef92a996445f1f69281da9b083391460a9"
+  },
+  {
+    "platform": "pacbio_iso_seq",
+    "mode": "b",
+    "normalization": {
+      "C_T": 48.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 93.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-B-pacbio_iso_seq.pth",
+    "bytes": 13300896,
+    "sha256": "935ace694f5d0080e49afa5bc8be36d83d929330e171f5611449d3e1e7408019"
+  },
+  {
+    "platform": "pacbio_iso_seq",
+    "mode": "p",
+    "normalization": {
+      "C_T": 48.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 93.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-P-pacbio_iso_seq.pth",
+    "bytes": 13401519,
+    "sha256": "92c4b8c790daf516389b0c1dcd23af964747c862d2fedd34c5c35a7899bb23d6"
+  },
+  {
+    "platform": "pacbio_mas_seq",
+    "mode": "b",
+    "normalization": {
+      "C_T": 71.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 40.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-B-pacbio_mas_seq.pth",
+    "bytes": 13300896,
+    "sha256": "c2caac58c39f4061f950d78146592fe6d1c5713f98d078eddf447507f9b456fe"
+  },
+  {
+    "platform": "pacbio_mas_seq",
+    "mode": "p",
+    "normalization": {
+      "C_T": 71.0,
+      "MQ_MAX": 60.0,
+      "BQ_MAX": 40.0
+    },
+    "release_tag": "v1.0",
+    "file": "Alicia-P-pacbio_mas_seq.pth",
+    "bytes": 13401519,
+    "sha256": "ad3096f28c48432f73443fc858e52b988e003dc0c9a5d1db052777d4a22bcc05"
+  }
+]

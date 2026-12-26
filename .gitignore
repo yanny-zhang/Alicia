@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+*.pth
+*.bam
+*.bai
+*.vcf*
+*.tbi
+*.fa
+*.fai
+*.partial
+build/
+
+demo/
