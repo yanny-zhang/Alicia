@@ -221,9 +221,9 @@ For a complete list of variant calling options, run `alicia call --help`.
 
 ## Acknowledgements
 
-We are grateful to the developers of [Clair3-RNA](https://doi.org/10.1038/s41467-025-67237-y), [DeepVariant](https://doi.org/10.1038/nbt.4235), [longcallR](https://doi.org/10.1038/s41592-026-03045-6) and [NanoTS](https://doi.org/10.1038/s41592-026-03225-4). Their work was a constant source of inspiration throughout the development of Alicia.
+We are grateful to the developers of [Clair3-RNA](https://github.com/HKU-BAL/Clair3-RNA), [DeepVariant](https://github.com/google/deepvariant/blob/r1.10/docs/deepvariant-masseq-case-study.md), [longcallR](https://github.com/huangnengCSU/longcallR) and [NanoTS](https://github.com/Xinglab/NanoTS). Their work was a constant source of inspiration throughout the development of Alicia.
 
-We thank [Zheng et al. (2025)](https://doi.org/10.1038/s41467-025-67237-y) for making [Clair3-RNA](https://github.com/HKU-BAL/Clair3-RNA) available. Alicia follows Clair3-RNA's GT21 and zygosity output conventions and adapts its VCF postprocessing code.
+We thank Zheng et al. (2025) for making [Clair3-RNA](https://github.com/HKU-BAL/Clair3-RNA) available. Alicia follows Clair3-RNA's GT21 and zygosity output conventions and adapts its VCF postprocessing code.
 
 ## License
 
