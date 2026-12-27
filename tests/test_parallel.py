@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from alicia.caller import inference_session
 from alicia.parallel import _predict_batch, _worker_model, call_blocks, ordered_batches
+from alicia.runlog import RunLog
 from alicia.weights import DEFAULT_DIR, TENSOR, identify
 from examples.make_demo import CONTIG, make_demo
 
@@ -100,7 +101,7 @@ class InferenceWorkerTests(unittest.TestCase):
         ready = Event()
         args = SimpleNamespace(mode="p", bam="reads", inference_workers=2, no_bam_output=False)
 
-        def call(args, chrom, ranges, part, bam, mode):
+        def call(args, chrom, ranges, part, bam, mode, log):
             if mode == "b" and chrom == "slow":
                 self.assertTrue(ready.wait(5))
             if mode == "p":
@@ -109,9 +110,11 @@ class InferenceWorkerTests(unittest.TestCase):
                     ready.set()
             part.write_text(f"{mode} {ranges.stem}\n")
 
-        def phase(chrom, blocks):
+        def phase(chrom, blocks, log):
             for _, _, path in blocks:
                 self.assertEqual(path.with_suffix(".b.vcf").read_text(), f"b {path.stem}\n")
+            log.report(f"WARNING: {chrom} test")
+            log.summary = f"summary for {chrom}"
             return chrom + ".bam"
 
         with (
@@ -126,7 +129,16 @@ class InferenceWorkerTests(unittest.TestCase):
                 ((1, 1), "fast", root / "1.1.ranges", True),
             ]
             out = StringIO()
-            tagged = call_blocks(pool, args, blocks, out, phase)
+            with (root / "calls.log").open("a") as stream:
+                log = RunLog(stream)
+                tagged = call_blocks(pool, args, blocks, out, phase, log=log)
+            self.assertEqual(log.variants, 3)
+            lines = (root / "calls.log").read_text()
+            for chrom in ("slow", "fast"):
+                for stage in ("Alicia-B", "Phasing", "Alicia-P"):
+                    self.assertEqual(lines.count(f"{chrom} | {stage} completed"), 1)
+                self.assertIn(f"{chrom} | Phasing | WARNING: {chrom} test", lines)
+                self.assertIn(f"{chrom} | Phasing completed | summary for {chrom}", lines)
             self.assertEqual(tagged, {"slow": "slow.bam", "fast": "fast.bam"})
             self.assertEqual(out.getvalue(), "p 0.0\np 1.0\np 1.1\n")
 
@@ -135,7 +147,9 @@ class InferenceWorkerTests(unittest.TestCase):
         blocks = [((0, 0), "chr1", Path("0.0.ranges"), True)]
         out = StringIO()
         phase = Mock(side_effect=ValueError("phase failed"))
+        log = Mock()
         with ThreadPoolExecutor(2) as pool, patch("alicia.parallel._call_block"):
             with self.assertRaisesRegex(ValueError, "phase failed"):
-                call_blocks(pool, args, blocks, out, phase)
+                call_blocks(pool, args, blocks, out, phase, log=log)
+        log.select.assert_called_with("chr1", "phase")
         self.assertEqual(out.getvalue(), "")

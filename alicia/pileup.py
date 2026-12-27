@@ -100,10 +100,10 @@ def iter_blocks(folder, bam_path, contigs, intervals):
             active.append((index, chrom, blocks))
 
 
-def ordered_rows(commands, workers):
+def ordered_rows(commands, workers, stderr=None):
     """Read concurrently, buffering ahead within one budget in genomic order."""
     if len(commands) == 1:
-        with subprocess.Popen(commands[0], stdout=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen(commands[0], stdout=subprocess.PIPE, stderr=stderr, text=True) as proc:
             try:
                 yield from proc.stdout
             except BaseException:
@@ -125,7 +125,7 @@ def ordered_rows(commands, workers):
         with ready:
             if stopped or failure:
                 return
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=stderr, text=True)
             running.add(proc)
         try:
             with proc, proc.stdout as lines:

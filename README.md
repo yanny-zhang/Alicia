@@ -134,7 +134,7 @@ alicia call --mode p --platform ont_drna004 \
   --region chr20:270001-300000 --output sample.chr20.vcf
 ```
 
-This produces `sample.chr20.vcf`, `sample.chr20.haplotagged.bam` and `sample.chr20.haplotagged.bam.bai`.
+This produces `sample.chr20.vcf`, `sample.chr20.log`, `sample.chr20.haplotagged.bam` and `sample.chr20.haplotagged.bam.bai`.
 
 To view only `PASS` calls, run the following command.
 

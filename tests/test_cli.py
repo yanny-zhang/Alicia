@@ -14,6 +14,7 @@ from alicia import __version__
 from alicia.__main__ import main
 from alicia.caller import ensure_tensor
 from alicia.inference import load_model
+from alicia.runlog import RunLog, haplotag_summary
 from alicia.weights import PLATFORMS, identify
 from examples.make_demo import CONTIG, make_demo
 from examples.make_demo import main as demo_main
@@ -139,7 +140,7 @@ class CommandLineTests(unittest.TestCase):
             self.assertFalse(vcf.exists())
 
             name = "HG004:RNA+1"
-            with patch("sys.argv", argv + [name]), patch("alicia.caller.call_contig"):
+            with patch("sys.argv", argv + [name]), patch("alicia.caller.call_contig", return_value=0):
                 main()
             with pysam.VariantFile(vcf) as calls:
                 self.assertEqual(list(calls.header.samples), [name])
@@ -173,7 +174,7 @@ class CommandLineTests(unittest.TestCase):
                     "--ref", str(ref), "--output", str(vcf), *flags,
                 ]
                 with self.subTest(flags=flags), patch("sys.argv", argv), redirect_stderr(StringIO()):
-                    with patch("alicia.caller.call_contig") as call_contig:
+                    with patch("alicia.caller.call_contig", return_value=0) as call_contig:
                         main()
                     self.assertEqual([call.args[2] for call in call_contig.call_args_list], expected)
                     with pysam.VariantFile(vcf) as calls:
@@ -215,8 +216,107 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 2)
         self.assertIn("--haplotagged requires --mode p", err.getvalue())
 
+    def test_log_cannot_append_to_input(self):
+        with TemporaryDirectory() as d:
+            bed = Path(d) / "targets.bed"
+            bed.write_text("chr20\t0\t10\n")
+            os.link(bed, Path(d) / "sample.log")
+            argv = [
+                "alicia", "call", "--platform", "ont_drna004", "--bam", "reads.bam",
+                "--ref", "ref.fa", "--bed", str(bed), "--output", str(Path(d) / "sample.vcf"),
+            ]
+            with patch("sys.argv", argv), redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                main()
+            self.assertIn("Log path conflicts with an input", err.getvalue())
+            self.assertEqual(bed.read_text(), "chr20\t0\t10\n")
+
+    def test_phase_log_keeps_warnings_and_counts_without_tool_progress(self):
+        with (
+            TemporaryDirectory() as d,
+            (Path(d) / "calls.log").open("w+") as stream,
+            patch("alicia.runlog.subprocess.run") as tool,
+            redirect_stderr(StringIO()) as terminal,
+        ):
+            log = RunLog(stream)
+            log.select("chr20", "phase")
+            tool.return_value.stdout = (
+                "processed 20000 reads\n[W::hts_idx_load3] stale index\n"
+                "[W::hts_idx_load3] stale index\n"
+            )
+            log.tools.run("extractHAIRS")
+            tool.return_value.stdout = "OUTPUTTING PHASED VCF TO FILE /tmp/phased.vcf\n"
+            log.tools.run("HAPCUT2")
+            tool.return_value.stdout = (
+                "WARNING: missing sample\n== SUMMARY ==\n"
+                "Total alignments processed:           142\n"
+                "Alignments that could be tagged:       96\nFinished in 0.0 s\n"
+            )
+            log.tools.run("whatshap", "haplotag")
+            log.completed(log.tools.summary)
+            stream.seek(0)
+            self.assertEqual([line.split("] ", 1)[1].strip() for line in stream], [
+                "chr20 | Phasing | extractHAIRS | [W::hts_idx_load3] stale index",
+                "chr20 | Phasing | whatshap | WARNING: missing sample",
+                "chr20 | Phasing completed | Alignments processed: 142 | Haplotagged: 96",
+            ])
+            self.assertEqual(len(terminal.getvalue().splitlines()), 1)
+
+    def test_missing_counts_are_distinct_from_zero_tags(self):
+        summary = "Total alignments processed: 12\n"
+        self.assertIn("unavailable", haplotag_summary(summary))
+        self.assertEqual(
+            haplotag_summary(summary + "Alignments that could be tagged: 0\n"),
+            "Alignments processed: 12 | Haplotagged: 0",
+        )
+
+    def test_log_records_failed_step_and_retry(self):
+        with TemporaryDirectory() as d, patch("alicia.caller.load_model"):
+            demo = Path(d) / "my demo"
+            make_demo(demo)
+            vcf = demo / "sample.chr20.vcf"
+            log = demo / "sample.chr20.log"
+            argv = [
+                "alicia", "call", "--platform", "ont_drna004", "--contigs", CONTIG,
+                "--bam", str(demo / "reads.bam"), "--ref", str(demo / "ref.fa"),
+                "--output", str(vcf),
+            ]
+            tool = demo / "bcftools"
+            tool.write_text("#!/bin/sh\necho 'tool output'\necho 'tool detail' >&2\nexit 7\n")
+            tool.chmod(0o755)
+            with (
+                patch.dict(os.environ, PATH=str(demo) + os.pathsep + os.environ["PATH"]),
+                patch("sys.argv", argv + ["--mode", "p"]),
+                patch("alicia.caller.call_contig", return_value=2),
+                redirect_stderr(StringIO()) as err,
+                self.assertRaises(SystemExit) as result,
+            ):
+                main()
+            self.assertEqual(result.exception.code, 1)
+            self.assertFalse(vcf.exists())
+            failed = log.read_text()
+            self.assertIn(f"Alicia {__version__}", failed)
+            self.assertIn(f"Command: {shlex.join(argv)} --mode p", failed)
+            self.assertIn("Device: cpu | Workers: 4 | Inference workers: 1", failed)
+            self.assertIn(f"{CONTIG} | Phasing | Command: bcftools view", failed)
+            self.assertIn(f"{CONTIG} | Phasing | bcftools | tool output", failed)
+            self.assertIn(f"{CONTIG} | Phasing | bcftools | tool detail", failed)
+            self.assertNotIn("tool detail", err.getvalue())
+            self.assertNotIn("Completed in", failed)
+            message = f"{CONTIG} | Phasing failed: bcftools exited with status 7"
+            self.assertIn(message, failed)
+            self.assertEqual(err.getvalue().count(message), 1)
+
+            with patch("sys.argv", argv), patch("alicia.caller.predict"), redirect_stderr(StringIO()):
+                main()
+                retried = log.read_text()
+                self.assertTrue(retried.startswith(failed))
+                self.assertIn(f"Variants: 0 | Output: {vcf}", retried)
+                with self.assertRaises(SystemExit):
+                    main()
+                self.assertEqual(log.read_text(), retried)
+
     def test_automatic_bam_output(self):
-        def phase(bam, ref, vcf, chrom, length, sample, platform, work):
+        def phase(bam, ref, vcf, chrom, length, sample, platform, work, log):
             tagged = work / "tagged.bam"
             with pysam.AlignmentFile(bam) as reads:
                 with pysam.AlignmentFile(tagged, "wb", template=reads) as out:
@@ -230,7 +330,7 @@ class CommandLineTests(unittest.TestCase):
         with (
             TemporaryDirectory() as d,
             patch("alicia.caller.load_model"),
-            patch("alicia.caller.call_contig"),
+            patch("alicia.caller.call_contig", return_value=2),
             patch("alicia.caller.haplotag", phase),
             redirect_stderr(StringIO()),
         ):
@@ -243,6 +343,10 @@ class CommandLineTests(unittest.TestCase):
             ]
             with patch("sys.argv", argv + ["--output", str(demo / "a.vcf")]):
                 main()
+            log = (demo / "a.log").read_text()
+            for step in ("Alicia-B", "Phasing", "Alicia-P"):
+                self.assertEqual(log.count(f"{CONTIG} | {step} completed"), 1)
+            self.assertIn("Variants: 2 |", log)  # Only the final P records count.
             saved = demo / "a.haplotagged.bam"
             with pysam.AlignmentFile(saved, require_index=True) as bam:
                 reads = list(bam.fetch(CONTIG))
@@ -292,7 +396,7 @@ class CommandLineTests(unittest.TestCase):
             ]
             with (
                 patch("sys.argv", argv + ["--contigs", "chr1"]),
-                patch("alicia.caller.call_contig") as call_contig,
+                patch("alicia.caller.call_contig", return_value=0) as call_contig,
                 redirect_stderr(StringIO()) as err,
             ):
                 with self.assertRaises(SystemExit) as result:
@@ -310,6 +414,10 @@ class CommandLineTests(unittest.TestCase):
                 main()
             load_model.assert_called_once()
             self.assertTrue(vcf.is_file())
+            log = vcf.with_suffix(".log").read_text()
+            self.assertIn("chr2 | Alicia-P completed", log)
+            self.assertNotIn("Alicia-B completed", log)
+            self.assertNotIn("Phasing completed", log)
 
     def test_download_selects_platform_pair(self):
         for platform in PLATFORMS:

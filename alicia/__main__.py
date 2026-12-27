@@ -2,10 +2,11 @@
 
 import argparse
 import subprocess
-from concurrent.futures import BrokenExecutor
+import time
 from pathlib import Path
 
 from . import __version__
+from .runlog import RunFailed
 from .weights import DEFAULT_DIR, MODELS, PLATFORMS, download
 
 
@@ -40,14 +41,15 @@ def main():
     call.add_argument(
         "--no-bam-output",
         action="store_true",
-        help="Keep only the VCF after automatic phasing.",
+        help="Skip saving the haplotagged BAM and index after automatic phasing.",
     )
     call.add_argument(
         "-b", "--bam", type=Path, required=True, help="Coordinate-sorted, indexed RNA BAM"
     )
     call.add_argument("-r", "--ref", type=Path, required=True, help="Indexed reference FASTA")
     call.add_argument(
-        "-o", "--output", type=Path, required=True, help="New uncompressed VCF file (.vcf)"
+        "-o", "--output", type=Path, required=True,
+        help="New uncompressed VCF file (.vcf) with a matching .log file",
     )
     call.add_argument(
         "--sample", default="SAMPLE",
@@ -110,14 +112,19 @@ def main():
                     call.error("--no-bam-output requires --mode p without --haplotagged")
                 if args.tmp_dir is not None:
                     call.error("--tmp-dir requires --mode p without --haplotagged")
+            started = time.monotonic()
             from .caller import run
 
             if args.inference_workers is None:
                 args.inference_workers = 2 if args.device == "cuda" and args.workers > 1 else 1
             if args.threads is None:
                 args.threads = 1 if args.device == "cuda" else 4
-            run(args)
-    except (OSError, ValueError, KeyError, BrokenExecutor, subprocess.CalledProcessError) as exc:
+            run(args, started)
+    except RunFailed:
+        parser.exit(1)
+    except KeyboardInterrupt:
+        parser.exit(130)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"alicia: {exc}\n")
 
 

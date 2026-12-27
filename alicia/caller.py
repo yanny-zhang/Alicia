@@ -19,6 +19,7 @@ from .parallel import call_blocks, merge_parts, predict_parallel
 from .phase import haplotag, save_haplotagged_bam, subset_bam
 from .pileup import iter_blocks, multiple_blocks, ordered_rows, pileup_inputs, write_ranges
 from .regions import select_regions
+from .runlog import run_log
 from .weights import BUNDLED, ROOT, TENSOR, identify, verify
 
 NO_HAPLOTAGS = 3  # Exit status of the tag check in src/pileup.c.
@@ -54,7 +55,7 @@ def header(out, mode, contigs, sample):
     )
 
 
-def ensure_tensor():
+def ensure_tensor(log=None):
     if BUNDLED:
         if not TENSOR.is_file():
             raise FileNotFoundError("Missing bundled alicia_tensor. Reinstall Alicia.")
@@ -63,35 +64,42 @@ def ensure_tensor():
     source = ROOT / "src/pileup.c"
     if not TENSOR.is_file() or source.stat().st_mtime_ns > TENSOR.stat().st_mtime_ns:
         subprocess.run(
-            ["make", "-s", "build/alicia_tensor"], cwd=ROOT, check=True,
+            ["make", "-s", "build/alicia_tensor"], cwd=ROOT, check=True, stdout=log, stderr=log,
             env={"HTSLIB_DIR": sys.prefix, **os.environ},
         )
 
 
-def check_haplotags(bam, contigs, intervals, folder):
+def check_haplotags(bam, contigs, intervals, folder, log):
     for chrom in contigs:
         cmd = [TENSOR, "--check-haplotags", bam, chrom]
         if chrom in intervals:
             cmd.append(write_ranges(folder / "check.ranges", intervals[chrom]))
-        result = subprocess.run(cmd)
-        if result.returncode != NO_HAPLOTAGS:
-            result.check_returncode()
-            return
+        log.stage = f"{chrom} | Checking haplotags"
+        with log.tools.pileup_stderr() as errors:
+            result = subprocess.run(cmd, stdout=errors, stderr=errors)
+            if result.returncode != NO_HAPLOTAGS:
+                result.check_returncode()
+                return
     raise ValueError(
         "No usable HP/PS tags found in the selected regions.\n"
         "Remove --haplotagged and use --mode p (automatic phasing) or --mode b (Alicia-B)."
     )
 
 
-def call_contig(bam, ref, chrom, output, mode, chunks, workers, infer):
+def call_contig(bam, ref, chrom, output, mode, chunks, workers, infer, log):
     cmd = [TENSOR, bam, ref, chrom, mode]
     commands = [cmd + [path] if path is not None else cmd for path in chunks]
 
-    def emit(record):
-        print(record, file=output)
+    count = 0
 
-    with closing(ordered_rows(commands, workers)) as lines:
+    def emit(record):
+        nonlocal count
+        print(record, file=output)
+        count += 1
+
+    with log.pileup_stderr() as errors, closing(ordered_rows(commands, workers, stderr=errors)) as lines:
         infer(mode, lines, emit)
+    return count
 
 
 def configure_torch(threads):
@@ -135,7 +143,7 @@ def inference_session(args, auto_phase):
     yield infer
 
 
-def phase_blocks(args, contigs, intervals, scratch, chrom, blocks):
+def phase_blocks(args, contigs, intervals, scratch, chrom, blocks, log):
     """Phase a whole contig once, retaining its indexed BAM for the P blocks."""
     length = contigs[chrom]
     with tempfile.TemporaryDirectory(dir=scratch) as folder:
@@ -146,16 +154,33 @@ def phase_blocks(args, contigs, intervals, scratch, chrom, blocks):
             merge_parts(((key, path.with_suffix(".b.vcf")) for key, _, path in blocks), dest)
         bam = args.bam
         if chrom in intervals:
-            bam = subset_bam(bam, chrom, length, intervals[chrom], work)
-        tagged = haplotag(bam, args.ref, first, chrom, length, args.sample, args.platform, work)
+            bam = subset_bam(bam, chrom, length, intervals[chrom], work, log)
+        tagged = haplotag(bam, args.ref, first, chrom, length, args.sample, args.platform, work, log)
         index, _ = blocks[0][0]
         target = Path(scratch) / f"{index}.bam"
         tagged.with_suffix(".bam.bai").rename(target.with_suffix(".bam.bai"))
         return tagged.rename(target)
 
 
-def run(args):
-    if not args.sample or any(c.isspace() for c in args.sample): #文件名为空
+def run(args, started=None):
+    if args.output.suffix != ".vcf":
+        raise ValueError("Output file must end with .vcf")
+    auto_phase = args.mode == "p" and not args.haplotagged
+    outputs = [args.output]
+    if auto_phase and not args.no_bam_output:
+        bam_output = args.output.with_suffix(".haplotagged.bam")
+        outputs.extend([bam_output, bam_output.with_suffix(".bam.bai")])
+    for path in outputs:
+        if path.exists():
+            raise FileExistsError(f"Output already exists: {path}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with run_log(args, started) as log:
+        _run(args, auto_phase, outputs, log)
+
+
+def _run(args, auto_phase, outputs, log):
+    bam_output = outputs[1] if len(outputs) > 1 else None
+    if not args.sample or any(c.isspace() for c in args.sample):
         raise ValueError("Sample names cannot be empty or contain whitespace")
     if args.batch_size < 1 or args.threads < 1:
         raise ValueError("Batch size and thread count must be positive")
@@ -163,17 +188,6 @@ def run(args):
         raise ValueError("--workers must be positive")
     if args.inference_workers < 1:
         raise ValueError("--inference-workers must be positive")
-    if args.output.suffix != ".vcf":
-        raise ValueError("Output file must end with .vcf")
-    auto_phase = args.mode == "p" and not args.haplotagged
-    save_bam = auto_phase and not args.no_bam_output
-    outputs = [args.output]
-    if save_bam:
-        bam_output = args.output.with_suffix(".haplotagged.bam")
-        outputs.extend([bam_output, bam_output.with_suffix(".bam.bai")])
-    for path in outputs:
-        if path.exists():
-            raise FileExistsError(f"Output already exists: {path}")
     if not Path(str(args.ref) + ".fai").is_file():
         raise FileNotFoundError("Missing FASTA index. Run samtools faidx first.")
     with (
@@ -181,19 +195,19 @@ def run(args):
         pysam.FastaFile(str(args.ref)) as ref,
     ):
         contigs, intervals = select_regions(args, bam, ref)
-    ensure_tensor()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    ensure_tensor(log.stream)
     tmp_dir = args.tmp_dir or args.output.parent
     paired = 1 < args.inference_workers <= args.workers and multiple_blocks(contigs, intervals)
     with (
         tempfile.TemporaryDirectory(dir=args.output.parent) as result,
-        (tempfile.TemporaryDirectory(dir=tmp_dir) if save_bam or (paired and auto_phase) else nullcontext()) as scratch,
+        (tempfile.TemporaryDirectory(dir=tmp_dir) if bam_output or (paired and auto_phase) else nullcontext()) as scratch,
     ):
         if args.haplotagged:
-            check_haplotags(args.bam, contigs, intervals, Path(result))
+            check_haplotags(args.bam, contigs, intervals, Path(result), log)
+        log.stage = "Preparing inference"
         if args.device == "cuda" and not torch.cuda.is_available():
             raise ValueError("CUDA unavailable. Use --device cpu.")
-        tmp = Path(result) / args.output.name #拼接临时 VCF 文件的完整路径
+        tmp = Path(result) / args.output.name
         # Each independent block needs one pileup and one inference process.
         # Keep shared inference batches when there are fewer pileups than models.
         if paired:
@@ -205,9 +219,10 @@ def run(args):
             ):
                 header(out, args.mode, contigs, args.sample)
                 phase = partial(phase_blocks, args, contigs, intervals, scratch) if auto_phase else None
-                tagged = call_blocks(pool, args, blocks, out, phase)
-            if save_bam:
-                save_haplotagged_bam([tagged[c] for c in contigs], Path(result) / bam_output.name)
+                tagged = call_blocks(pool, args, blocks, out, phase, log=log)
+            log.stage = "Writing outputs"
+            if bam_output:
+                save_haplotagged_bam([tagged[c] for c in contigs], Path(result) / bam_output.name, log.tools)
             for path in reversed(outputs):
                 (Path(result) / path.name).replace(path)
             return
@@ -215,7 +230,7 @@ def run(args):
         with inference_session(args, auto_phase) as infer, tmp.open("w") as out:
             header(out, args.mode, contigs, args.sample)
             for chrom, length in contigs.items():
-                print(f"Calling {chrom} with Alicia-{args.mode.upper()}", file=sys.stderr)
+                log.select(chrom, "b" if auto_phase else args.mode)
                 workspace = tempfile.TemporaryDirectory(dir=tmp_dir) if auto_phase else nullcontext()
                 with workspace as folder, tempfile.TemporaryDirectory(dir=result) as chunk_dir:
                     chunks = pileup_inputs(
@@ -236,9 +251,12 @@ def run(args):
                                 chunks,
                                 args.workers,
                                 infer,
+                                log.tools,
                             )
+                        log.completed()
+                        log.select(chrom, "phase")
                         if chrom in intervals:
-                            bam_path = subset_bam(args.bam, chrom, length, intervals[chrom], work)
+                            bam_path = subset_bam(args.bam, chrom, length, intervals[chrom], work, log.tools)
                         bam_path = haplotag(
                             bam_path,
                             args.ref,
@@ -248,8 +266,11 @@ def run(args):
                             args.sample,
                             args.platform,
                             work,
+                            log.tools,
                         )
-                    call_contig(
+                        log.completed(log.tools.summary)
+                        log.select(chrom, "p")
+                    log.variants += call_contig(
                         bam_path,
                         args.ref,
                         chrom,
@@ -258,14 +279,17 @@ def run(args):
                         chunks,
                         args.workers,
                         infer,
+                        log.tools,
                     )
-                    if save_bam:
+                    log.completed()
+                    if bam_output:
                         part = Path(scratch) / f"{len(parts)}.bam"
                         parts.append(bam_path.rename(part))
                         if len(contigs) == 1:
                             bam_path.with_suffix(".bam.bai").rename(part.with_suffix(".bam.bai"))
-        if save_bam:
-            save_haplotagged_bam(parts, Path(result) / bam_output.name)
+        log.stage = "Writing outputs"
+        if bam_output:
+            save_haplotagged_bam(parts, Path(result) / bam_output.name, log.tools)
         # Publish the VCF last, after the BAM and index are complete.
         for path in reversed(outputs):
             (Path(result) / path.name).replace(path)
